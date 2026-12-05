@@ -766,8 +766,21 @@ function sources() {
   })));
 }
 
+// One send at a time across all tabs and windows of this browser: a second picker tab would
+// fight over the USB port or write the same files on a card, and share the resume notes.
 async function sendAll(writeMember, label) {
   if (S.busy) return;
+  if (!navigator.locks) return sendAllInner(writeMember, label);
+  return navigator.locks.request("rsMapSend", { ifAvailable: true }, async lock => {
+    if (!lock) {
+      problem("Another picker is already sending",
+        "A send is running in another tab or window of this browser. Let it finish, or press Stop there (or close it), then send here.");
+      return;
+    }
+    return sendAllInner(writeMember, label);
+  });
+}
+async function sendAllInner(writeMember, label) {
   const src = sources();
   if (!src.length && ONCARD && files().some(([n]) => ONCARD.get(n) === "all")) { alert("Everything chosen is on the card already."); return; }
   if (!src.length) {
