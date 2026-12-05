@@ -800,9 +800,23 @@ async function sendAll(writeMember, label) {
       next = k + 1 < todo.length ? fetchOf(k + 1) : null;
       curT = t; curStart = start;
       if (writeMember.tar && writeMember.tarOk !== false) {      // new firmware: the T-Deck unpacks it
-        const resume = memo(keyOf(t)) !== 0;                     // a try before: keep what is there
+        let resume = memo(keyOf(t)) !== 0;                       // a try before: keep what is there
         memo(keyOf(t), 1);
-        const r = await writeMember.tar(f, n => { done += n; show(t.name); }, resume);
+        let r;
+        // A passing card or USB hiccup (an SD write error, a damaged frame) should not end a long send:
+        // try the same file again a few times; files already complete on the card are kept (skip).
+        for (let attempt = 1; ; attempt++) {
+          try { r = await writeMember.tar(f, n => { done += n; show(t.name); }, resume); break; }
+          catch (e) {
+            const m = (e && e.message) || "";
+            const passing = /the T-Deck says: (write|crc|bad frame|timeout)|stopped answering/.test(m) && !writeMember.overFull;
+            if (S.stop || !passing || attempt >= 4) throw e;
+            slog(t.name + ": " + m + " - trying this file again (" + attempt + " of 3) in a few seconds");
+            done = start; show(t.name);
+            await new Promise(res => setTimeout(res, 3000 * attempt));   // the T-Deck drops what is left of the old try
+            resume = true;
+          }
+        }
         if (r !== "unsupported") {
           memo(keyOf(t), -1);
           if (ONCARD) ONCARD.set(t.name, "all");
@@ -848,7 +862,7 @@ async function sendAll(writeMember, label) {
                    (writeMember.overFull && /write:/.test(e.message || ""))))
       problem("The card is full", "Everything sent before this file is on the card and works; the half-written file was removed. " +
         "To fit more, free space on the card or choose less (shorter ranges, or \"Fit my card\"). Detail: " + (e.message || e));
-    else slog("Error: " + (e && e.message || e));
+    else problem("The send stopped", (e && e.message || e) + "\n\nWhat is on the card so far is kept. Press Send again to go on where it stopped.");
   } finally {
     if (writeMember.close) await writeMember.close().catch(() => {});
     S.busy = false;
