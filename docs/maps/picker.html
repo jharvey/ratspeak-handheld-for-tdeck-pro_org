@@ -399,8 +399,31 @@ function url(name, v) {
   return CAT.mirror[name] || ("https://archive.org/download/" + CAT.items[v[0]] + "/" + name);
 }
 
+// The plan (centre, ranges, hand edits) survives a reload of the page; per browser.
+function savePlan() {
+  if (!planOn || !centre) return;
+  try {
+    const p = { centre, unit: $("unit").value, world: $("prw").checked, card: $("cardGb").value, r: {}, add: {}, rem: {} };
+    for (const z of PZ) { p.r[z] = $("pr" + z).value; p.add[z] = [...ADD[z]]; p.rem[z] = [...REM[z]]; }
+    localStorage.setItem("rsMapPlan", JSON.stringify(p));
+  } catch (e) { /* storage unavailable: nothing kept */ }
+}
+function loadPlan() {
+  let p = null;
+  try { p = JSON.parse(localStorage.getItem("rsMapPlan") || "null"); } catch (e) { return; }
+  if (!p || !Array.isArray(p.centre)) return;
+  if (p.unit) $("unit").value = p.unit;
+  $("prw").checked = p.world !== false;
+  if (p.card) $("cardGb").value = p.card;
+  for (const z of PZ) {
+    if (p.r && p.r[z] != null) $("pr" + z).value = p.r[z];
+    ADD[z] = new Set((p.add && p.add[z]) || []); REM[z] = new Set((p.rem && p.rem[z]) || []);
+  }
+  setCentre(p.centre[0], p.centre[1]);
+}
 function update() {
   if (!CAT) return;
+  savePlan();
   layer.clearLayers();
   if (planOn) {                               // each chosen file's box, lighter for low zooms: detail shows darker
     const fsP = planPick(planRanges(), document.getElementById("prw").checked);
@@ -1235,6 +1258,7 @@ fetch("catalog.json").then(r => r.json()).then(c => {
   for (const p of Object.keys(c.places).sort()) { const o = document.createElement("option"); o.value = p; dl.appendChild(o); }
   document.getElementById("made").textContent = "Catalog of " + c.made + ": " + Object.keys(c.files).length + " files in " + c.items.length + " items.";
   update();
+  loadPlan();
 }).catch(e => { document.getElementById("summary").textContent = "Could not load catalog.json (" + e + "). Open this page from the web site, not as a local file."; });
 </script>
 </body>
