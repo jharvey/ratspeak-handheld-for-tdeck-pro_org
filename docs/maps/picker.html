@@ -127,6 +127,8 @@
     <div class="row" style="margin-top:6px"><span class="hint" style="flex:0 0 auto">What's on the card already?</span></div>
     <div class="row" style="margin-top:4px"><button id="checkUsb">Check the T-Deck (USB)</button><button id="checkCard">Check an SD card here</button></div>
     <div id="checkInfo" class="hint" style="margin-top:4px">Then the map shows files already on the card light, new ones dark, and sending skips what is there.</div>
+    <div id="tidyBox" class="note" hidden><span id="tidyText"></span>
+      <div class="row" style="margin-top:6px"><button id="tidyBtn">Remove them from the card</button></div></div>
   </div>
   <details class="more"><summary>List of files</summary><div class="filebox"><table id="files"></table></div></details>
 
@@ -185,6 +187,7 @@
 
   <h3>2 - The files</h3>
   <p>How many files and how much space. <b>Check the T-Deck (USB)</b> or <b>Check an SD card here</b> looks at what is on the card already: the map then shows those files <b>light</b> and the new ones <b>dark</b>, and sending skips what is there. Handy when you add to a card, or after a stop.</p>
+  <p><b>Changed your mind?</b> Change the plan, then check the card. Map files on the card that are no longer in the plan show <b>grey</b>, with <b>Remove them from the card</b>; Send also offers to take them off first (it asks before deleting anything). Together that is a sync: keep what is still wanted, remove what is not, send what is new. Only map packs are removed, never anything else on the card.</p>
 
   <h3>3 - Put them on the T-Deck</h3>
   <ul>
@@ -441,6 +444,15 @@ function update() {
         else if (EDIT === z) L.rectangle([[f.la, f.lo], [f.la + f.size, f.lo + f.size]], { color: ZCOL[z], weight: 1, dashArray: "3 4", fillOpacity: 0.02, interactive: false }).addTo(layer);
       }
     }
+    if (EXTRA && EXTRA.byTar.size && extraFresh()) {                         // on the card, not in the plan: grey, hatched by dashes
+      const byName = new Map(PF.map(f => [f.name, f]));
+      for (const n of EXTRA.byTar.keys()) {
+        const f = byName.get(n);
+        if (!f || !document.getElementById("sh" + f.z).checked) continue;
+        L.rectangle([[f.la, f.lo], [f.la + f.size, f.lo + f.size]], { color: "#6b6b66", weight: 1, dashArray: "4 3",
+          fillColor: "#6b6b66", fillOpacity: 0.25, interactive: false }).addTo(layer);
+      }
+    }
     if (centre) L.circleMarker(centre, { radius: 6, color: "#d9480f", weight: 2, fillOpacity: 1 }).addTo(layer);
     const total = [...fsP.out.values()].filter(v => v[2] === 1).reduce((s, v) => s + v[1], 0);
     planTable(fsP.byZ, total);
@@ -463,6 +475,16 @@ function update() {
     const tr = t.insertRow();
     tr.insertCell().innerHTML = up ? '<a href="' + url(name, v) + '">' + name + "</a>" : '<span class="pending">' + name + " (not uploaded yet)</span>";
     const c = tr.insertCell(); c.className = "n"; c.textContent = fmt(v[1]);
+  }
+  const tb = document.getElementById("tidyBox");
+  tb.hidden = !(EXTRA && EXTRA.files.length);
+  if (!tb.hidden) {
+    const fresh = extraFresh();
+    document.getElementById("tidyText").innerHTML = fresh
+      ? "<b>On the card but not in your plan:</b> " + EXTRA.files.length + " map packs, " + fmt(EXTRA.bytes) +
+        " (grey on the map). Remove them to free the space; you can send them again any time."
+      : "<b>The plan changed since the card was checked.</b> Check the card again to see what is no longer needed.";
+    document.getElementById("tidyBtn").hidden = !fresh;
   }
   let cardNote = "";
   if (ONCARD && fs.length) {
@@ -727,6 +749,11 @@ function memo(key, v) {                                      // per-browser prog
 // from it, else the ones chosen in "Choose the downloaded .tar files". Each is read when its turn comes.
 let LOCAL = null;                                            // Set of names the local server has
 let ONCARD = null;                                           // after a check: name -> "all" | "part" | "none"
+let EXTRA = null;                                            // after a check: what the card has that the plan does not
+let LASTCHECK = null;                                        // how the last check reached the card: { usb: port } | { root }
+const planKey = () => files().filter(([, v]) => v[2] === 1).map(([n]) => n).sort().join(",");
+// The remove list is only good for the plan it was made with: a changed plan could want those files again.
+const extraFresh = () => !!(EXTRA && EXTRA.planKey === planKey());
 // Send order: the world file, then zoom 10, 11 ... 16; inside each zoom the tiles nearest the
 // centre first, so a stopped or card-full send still has the area that matters most.
 function sendOrder(list) {
@@ -805,6 +832,11 @@ async function sendAllInner(writeMember, label) {
     for (const z in zt) zpSet(z, zd[z], zt[z]);
     let curT = null, curStart = 0;
     const fileDone = t => { const z = zoomOf(t.name); if (z !== null) { zd[z] += t.size; zpSet(z, zd[z], zt[z]); } curT = null; };
+    // a sync: what the plan no longer has comes off first (frees the space for the new files)
+    if (extraFresh() && EXTRA.files.length && writeMember.rm && confirm(tidyAsk() + "\n\nOK = remove them, then send.  Cancel = keep them, just send.")) {
+      if (writeMember.open && !writeMember.opened) await writeMember.open();
+      await removeExtras(writeMember);
+    }
     if (writeMember.prepare) await writeMember.prepare({ left, count: todo.length });
     let done = 0;
     const t0 = performance.now();
@@ -1015,6 +1047,9 @@ function usbWriter(port) {
     reader = port.readable.getReader(); writer = port.writable.getWriter();
     pump();
     await new Promise(r => setTimeout(r, 300));
+    return await w.free();
+  };
+  w.free = async () => {                               // the card's free bytes (sdinfo); also checks the T-Deck answers
     await cmd("sdinfo");
     // the second [SD] line comes after a fresh look at the card: "[SD] OK 1234/30000 MB; message archive ..."
     const r = await waitFor(/\[SD\] (.*); message archive|\[CMD\] locked/, 8000);
@@ -1042,8 +1077,23 @@ function usbWriter(port) {
       else if (f) out.set(f[2].split("/").pop(), +f[1]);
     }
   };
+  // Delete card files (absolute paths), a few commands in flight; returns how many went.
+  w.rm = async (paths, each) => {
+    let sent = 0, ok = 0, answered = 0;
+    lines = [];
+    while (answered < paths.length) {
+      if (S.stop) throw new Error("stopped");
+      while (sent < paths.length && sent - answered < 16) await writer.write(enc.encode("\nsdrm " + paths[sent++] + "\n"));
+      const r = await waitFor(/\[SDRM\] (ok|err)/, 8000);
+      if (!r) throw new Error("no answer from the T-Deck while removing files");
+      answered++;
+      if (r[1] === "ok") ok++;
+      if (each) each(answered);
+    }
+    return ok;
+  };
   w.prepare = async p => {
-    const free = await w.open();
+    const free = w.opened ? await w.free() : await w.open();
     const need = p.left * 1.03;                          // some cluster slack
     if (need <= free - 100e6) return;
     // Will not fit: say so before anything is sent, and let the owner choose.
@@ -1096,6 +1146,21 @@ function cardWriter(root) {
     await out.close();
     step(m.size);
   };
+  w.rm = async (paths, each) => {                      // "/ratdeckpro/packs3/14/12/40.rmp" or a folder
+    let ok = 0, k = 0;
+    for (const p of paths) {
+      if (S.stop) throw new Error("stopped");
+      const parts = p.split("/").filter(Boolean), name = parts.pop();
+      try {
+        let d = root;
+        for (const part of parts) d = await d.getDirectoryHandle(part);
+        await d.removeEntry(name);
+        ok++;
+      } catch (e) { /* gone already, or not empty */ }
+      if (each) each(++k);
+    }
+    return ok;
+  };
   w.after = "Eject the card safely, then put it back in the T-Deck.";
   return w;
 }
@@ -1120,22 +1185,52 @@ async function checkCard(list, label) {
   try {
     slog("Checking " + names.length + " files against " + label + "...");
     const mem = await (await fetch("local/members", { method: "POST", body: JSON.stringify(names) })).json();
-    const dirsOf = {};                                   // "14/1000" -> true
-    for (const n of names) for (const rel of mem[n] || []) dirsOf[rel.split("/").slice(2, 4).join("/")] = true;
-    const zs = [...new Set(Object.keys(dirsOf).map(d => d.split("/")[0]))];
-    const have = new Set(), xs = {};
-    for (const z of zs) {
+    const wanted = new Set();                            // "14/1000/391.rmp"
+    for (const n of names) for (const rel of mem[n] || []) wanted.add(rel.split("/").slice(2).join("/"));
+    // The whole map folder of the card: every zoom, every column (also what the plan no longer has)
+    const have = new Set(), cardFiles = new Map(), dirs = [];   // cardFiles: "14/1000/391.rmp" -> size
+    const top = await list("/ratdeckpro/packs3");
+    for (const [z, sz] of top || []) {
+      if (sz !== -1 || !/^\d+$/.test(z)) continue;
       const l = await list("/ratdeckpro/packs3/" + z);
-      xs[z] = new Set(l ? [...l.keys()] : []);
+      for (const [x, s2] of l || []) if (s2 === -1 && /^\d+$/.test(x)) dirs.push(z + "/" + x);
     }
-    const todo = Object.keys(dirsOf).filter(d => { const [z, x] = d.split("/"); return xs[z].has(x); });
     let k = 0;
-    for (const d of todo) {
+    for (const d of dirs) {
       if (S.stop) throw new Error("stopped");
-      $("sendState").textContent = "Looking at folder " + (++k) + " of " + todo.length + " (packs3/" + d + ")";
-      $("sendBar").value = k / todo.length;
+      $("sendState").textContent = "Looking at folder " + (++k) + " of " + dirs.length + " (packs3/" + d + ")";
+      $("sendBar").value = k / dirs.length;
       const l = await list("/ratdeckpro/packs3/" + d);
-      if (l) for (const [n, sz] of l) if (sz > 0) have.add(d + "/" + n);
+      if (l) for (const [n, sz] of l) if (sz >= 0) {
+        cardFiles.set(d + "/" + n, sz);
+        if (sz > 0) have.add(d + "/" + n);
+      }
+    }
+    const todo = dirs;
+    // On the card but not in the plan: the packs of map files no longer chosen (by name; nothing else is touched)
+    const extraRel = [...cardFiles.keys()].filter(r => !wanted.has(r) && /^\d+\/\d+\/\d+\.rmp$/.test(r));
+    EXTRA = null;
+    if (extraRel.length) {
+      const zsX = new Set(extraRel.map(r => +r.split("/")[0]));
+      const others = Object.keys(CAT.files).filter(n => !names.includes(n) &&
+        (zoomOf(n) === "w" ? [3, 4, 5, 6, 7, 8, 9].some(z => zsX.has(z)) : zsX.has(zoomOf(n))));
+      const mo = others.length ? await (await fetch("local/members", { method: "POST", body: JSON.stringify(others) })).json() : {};
+      const owner = new Map();
+      for (const [n, rels] of Object.entries(mo)) for (const rel of rels) owner.set(rel.split("/").slice(2).join("/"), n);
+      EXTRA = { byTar: new Map(), files: [], bytes: 0, unknown: 0, dirFiles: new Map(), planKey: planKey() };
+      for (const r of extraRel) {
+        const n = owner.get(r);
+        if (!n) { EXTRA.unknown++; continue; }           // not from any map file we know: left alone
+        if (!EXTRA.byTar.has(n)) EXTRA.byTar.set(n, []);
+        EXTRA.byTar.get(n).push(r);
+        EXTRA.files.push(r);
+        EXTRA.bytes += cardFiles.get(r);
+      }
+      for (const r of cardFiles.keys()) {                  // to remove a column folder once it is empty
+        const d = r.split("/").slice(0, 2).join("/");
+        EXTRA.dirFiles.set(d, (EXTRA.dirFiles.get(d) || 0) + 1);
+      }
+      if (!EXTRA.files.length) EXTRA = EXTRA.unknown ? EXTRA : null;
     }
     ONCARD = new Map();
     let nAll = 0, nPart = 0;
@@ -1148,6 +1243,10 @@ async function checkCard(list, label) {
     }
     $("sendState").textContent = "";
     slog("On the card: " + nAll + " complete, " + nPart + " partly, " + (names.length - nAll - nPart) + " not at all (" + todo.length + " folders looked at).");
+    if (EXTRA && EXTRA.files.length)
+      slog("Not in your plan any more: " + EXTRA.files.length + " packs (" + fmt(EXTRA.bytes) + ") from " + EXTRA.byTar.size +
+           " map files. Grey on the map; \"Remove them\" or Send can take them off.");
+    if (EXTRA && EXTRA.unknown) slog("Also " + EXTRA.unknown + " map packs that belong to no known map file (left alone).");
     update();
   } catch (e) {
     slog(S.stop ? "Check stopped." : "Error: " + (e && e.message || e));
@@ -1218,6 +1317,7 @@ $("checkUsb").onclick = async () => {
   try {
     $("sendBox").hidden = false; $("sendLog").value = "";
     await w.open();
+    LASTCHECK = { usb: port };
     await checkCard(w.list, "the T-Deck's card");
   } catch (e) { const x = w.opened ? null : explain(e, "open"); if (x) problem(...x); else slog("Error: " + (e && e.message || e)); }
   finally { await w.close().catch(() => {}); }
@@ -1226,7 +1326,57 @@ $("checkCard").onclick = async () => {
   if (!folderAvailable() || S.busy) return;
   let root;
   try { root = await window.showDirectoryPicker({ id: "rsCard", mode: "readwrite" }); } catch (e) { const x = explain(e, "folder"); if (x) problem(...x); return; }
+  LASTCHECK = { root };
   await checkCard(cardLister(root), "the card " + root.name);
+};
+
+// ---- take off the card what the plan no longer has (found by the last check) ----
+const tidyAsk = () => "Remove " + EXTRA.files.length + " map packs (" + fmt(EXTRA.bytes) + ") from the card?\n\n" +
+  "They belong to " + EXTRA.byTar.size + " map files that are not in your plan any more (grey on the map). " +
+  "This cannot be undone, but you can send them again any time.\nOnly map packs are removed; nothing else on the card is touched.";
+async function removeExtras(w) {
+  if (!extraFresh()) throw new Error("the plan changed since the card was checked: check the card again");
+  const n = EXTRA.files.length;
+  slog("Removing " + n + " map packs (" + fmt(EXTRA.bytes) + ") that are not in the plan...");
+  const t0 = performance.now();
+  const ok = await w.rm(EXTRA.files.map(r => "/ratdeckpro/packs3/" + r), k => {
+    $("sendBar").value = k / n;
+    $("sendState").textContent = "Removing " + k + " of " + n + " packs not in the plan";
+  });
+  // the column folders (and zoom folders) left empty
+  const gone = new Map();
+  for (const r of EXTRA.files) { const d = r.split("/").slice(0, 2).join("/"); gone.set(d, (gone.get(d) || 0) + 1); }
+  const emptyDirs = [...gone].filter(([d, c]) => c === EXTRA.dirFiles.get(d)).map(([d]) => d);
+  const zEmpty = [...new Set(emptyDirs.map(d => d.split("/")[0]))].filter(z =>
+    [...EXTRA.dirFiles.keys()].filter(d => d.split("/")[0] === z).every(d => emptyDirs.includes(d)));
+  await w.rm(emptyDirs.map(d => "/ratdeckpro/packs3/" + d).concat(zEmpty.map(z => "/ratdeckpro/packs3/" + z)));
+  slog("Removed " + ok + " of " + n + " packs and " + emptyDirs.length + " empty folders in " + Math.round((performance.now() - t0) / 1000) + " s.");
+  EXTRA = EXTRA.unknown ? { byTar: new Map(), files: [], bytes: 0, unknown: EXTRA.unknown, dirFiles: new Map(), planKey: EXTRA.planKey } : null;
+  $("sendState").textContent = "";
+  update();
+}
+$("tidyBtn").onclick = async () => {
+  if (S.busy || !EXTRA || !LASTCHECK) return;
+  if (!extraFresh()) { update(); return; }
+  if (!confirm(tidyAsk())) return;
+  const run = async () => {
+    const w = LASTCHECK.usb ? usbWriter(LASTCHECK.usb) : cardWriter(LASTCHECK.root);
+    S.busy = true; S.stop = false;
+    $("sendBox").hidden = false; $("sendLog").value = "";
+    try {
+      if (w.open) await w.open();
+      await removeExtras(w);
+      if (w.after && LASTCHECK.usb) slog("Restart the T-Deck if the map still shows the removed areas.");
+    } catch (e) {
+      if (S.stop) slog("Stopped. What is removed stays removed; check the card again to see the rest.");
+      else { const x = w.opened === false ? explain(e, "open") : null; if (x) problem(...x); else problem("Removing stopped", (e && e.message) || String(e)); }
+    } finally { if (w.close) await w.close().catch(() => {}); S.busy = false; }
+  };
+  if (navigator.locks) await navigator.locks.request("rsMapSend", { ifAvailable: true }, async lock => {
+    if (!lock) { problem("Another picker is already sending", "Wait for the send in the other tab or window to finish, then remove."); return; }
+    await run();
+  });
+  else await run();
 };
 
 $("viaUsb").onclick = async () => {
