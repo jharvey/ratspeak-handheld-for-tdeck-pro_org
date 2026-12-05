@@ -20577,6 +20577,9 @@ char g_long[160] = "";
 size_t g_longGot = 0;
 char g_path[112] = "", g_lastDir[112] = "";
 File g_f;
+uint64_t g_fileOff = 0;                      // bytes of g_path written and confirmed
+uint32_t g_failAt = 0;                       // test: "sdtar fail=N" makes the N-th write come up short
+uint32_t g_reopens = 0;                      // writes saved by reopening the file this session
 
 uint32_t crcTab[256];
 uint32_t crc(const uint8_t* d, size_t n) {
@@ -20698,6 +20701,7 @@ void finish(const char* err) {               // err == nullptr: done
                       (unsigned long)(millis() - g_lastRead), Serial.available());
     }
     else Serial.printf("[SDTAR] done %lu %lu %llu\n", (unsigned long)g_files, (unsigned long)g_skipped, (unsigned long long)g_bytes);
+    if (g_reopens) Serial.printf("[SDTAR] note: %lu card write error(s) recovered\n", (unsigned long)g_reopens);
     Serial.printf("[SDTAR] %lu frames, %lu KB/s\n", (unsigned long)g_frames,
                   (unsigned long)(g_bytes / 1024 / ((millis() - g_t0) / 1000 + 1)));
     g_endAt = millis() | 1;                     // the picker sends the next .tar within seconds: keep the screen
@@ -20755,6 +20759,7 @@ bool header() {
     g_f = g_sdStore.openFile(g_path, FILE_WRITE);
     if (!g_f) { finish("open"); return false; }
     g_write = true;
+    g_fileOff = 0;
     if (!size) { { SharedSPILock bus; g_f.close(); } g_files++; g_write = false; }
     return true;
 }
@@ -20782,24 +20787,43 @@ bool feed(const uint8_t* d, size_t n) {
             const size_t k = (uint64_t)n < g_left ? n : (size_t)g_left;
             if (g_write) {
                 size_t wr;
+                int err0;
                 {
                     SharedSPILock bus;                      // the e-ink and the radio share the bus
-                    wr = g_f.write(d, k);
-                }
-                if (wr != k) {                              // once more after a pause (a busy card)
-                    delay(50);
-                    SharedSPILock bus;
                     errno = 0;
-                    const size_t wr2 = g_f.write(d + wr, k - wr);
-                    if (wr + wr2 != k) {
-                        char why[96];
-                        snprintf(why, sizeof(why), "write: %u of %u bytes at %u in %s, errno %d", (unsigned)(wr + wr2),
-                                 (unsigned)k, (unsigned)g_f.position(), g_path, errno);
+                    wr = g_f.write(d, k);
+                    err0 = errno;
+                }
+                if (g_failAt && !--g_failAt) wr = k / 2;   // test: as if the card had failed here
+                if (wr != k) {
+                    // A card error (seen: errno 5 once in hours) leaves the file handle broken: writing to it
+                    // again always fails. Close it, open the file again, go back to the last confirmed byte
+                    // and write this piece again; a few tries, each after a longer pause.
+                    bool ok = false;
+                    int err = err0;
+                    for (int a = 1; a <= 3 && !ok; a++) {
+                        { SharedSPILock bus; g_f.close(); }
+                        delay(50 * a * a);
+                        errno = 0;
+                        g_f = g_sdStore.openFile(g_path, "r+");
+                        if (!g_f) { err = errno; continue; }
+                        SharedSPILock bus;
+                        errno = 0;
+                        ok = g_f.seek(g_fileOff) && g_f.write(d, k) == k;
+                        err = errno;
+                    }
+                    if (!ok) {
+                        char why[120];
+                        snprintf(why, sizeof(why), "write: %u of %u bytes at %llu in %s, errno %d (first %d), reopened 3x",
+                                 (unsigned)wr, (unsigned)k, (unsigned long long)g_fileOff, g_path, err, err0);
                         finish(why);
                         return false;
                     }
-                    Serial.printf("[SDTAR] note: a write needed a 2nd try (%u of %u first)\n", (unsigned)wr, (unsigned)k);
+                    g_reopens++;
+                    Serial.printf("[SDTAR] note: a write failed (%u of %u, errno %d): the file was opened again and the piece rewritten\n",
+                                  (unsigned)wr, (unsigned)k, err0);
                 }
+                g_fileOff += k;
                 g_bytes += k;
             }
             g_left -= k; d += k; n -= k;
@@ -20839,6 +20863,9 @@ void start(const char* args) {
     }
     mapReadDone();                              // the map may hold a pack open
     g_skip = args && strstr(args, "skip");
+    const char* fa = args ? strstr(args, "fail=") : nullptr;
+    g_failAt = fa ? (uint32_t)strtoul(fa + 5, nullptr, 10) : 0;
+    g_reopens = 0;
 #if !defined(SIMULATOR)
     for (const uint32_t w0 = millis(); g_task && millis() - w0 < 500;) delay(5);   // the last one's reader ends
     if (g_task) { Serial.println("[SDTAR] err busy"); return; }
@@ -20890,7 +20917,7 @@ bool drain() {
             ln[n] = 0;
             // what the senders send right after a transfer (the next .tar, a check of the card)
             const bool start = !junk && n && (!strcmp(ln, "sdinfo") || !strcmp(ln, "id") || !strcmp(ln, "sdtar") ||
-                                              !strcmp(ln, "sdtar skip") || !strncmp(ln, "sdlsa /", 7) ||
+                                              !strncmp(ln, "sdtar ", 6) || !strncmp(ln, "sdlsa /", 7) ||
                                               !strncmp(ln, "sdget /", 7) || !strncmp(ln, "sdrm /", 6));
             n = 0; junk = false;
             if (start) { g_drainAt = 0; handleSerialLine(ln); return true; }

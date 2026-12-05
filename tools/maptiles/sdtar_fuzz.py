@@ -77,9 +77,9 @@ def tar_bytes(members):
     return b.getvalue()
 
 
-def send_stream(dev, data, chunk=16384, skip=False, end=True, frames=None):
+def send_stream(dev, data, chunk=16384, skip=False, end=True, frames=None, extra=""):
     """sdtar, then the data in frames (or the given raw frames); returns the final answer line."""
-    dev.cmd("sdtar" + (" skip" if skip else ""))
+    dev.cmd("sdtar" + (" skip" if skip else "") + extra)
     ln, seen = dev.wait(r"\[SDTAR\] (ready|err)", 5)
     if not ln or "ready" not in ln:
         return "no ready: %s" % (ln or seen[-3:])
@@ -162,6 +162,20 @@ def main():
     good = tar_bytes([("ratdeckpro/fz/a.bin", os.urandom(40000)), ("ratdeckpro/fz/b.bin", b"x" * 513)])
     case("good tar", r"done 2 0", lambda: send_stream(dev, good))
     case("good tar again, skip", r"done 0 2", lambda: send_stream(dev, good, skip=True))
+
+    # A card write error mid-file: the radio reopens the file and rewrites the piece; the file must
+    # come out byte for byte (fail=N: the N-th write comes up short, as after errno 5 on 179C).
+    for at in (1, 2, 3, 4):
+        big = os.urandom(70000)
+        def failed_write(big=big, at=at):
+            ans = send_stream(dev, tar_bytes([("ratdeckpro/fz/w.bin", big), ("ratdeckpro/fz/w2.bin", b"k" * 3000)]),
+                              extra=" fail=%d" % at)
+            with open(os.path.join(a.sd, "ratdeckpro", "fz", "w.bin"), "rb") as f:
+                same = f.read() == big
+            with open(os.path.join(a.sd, "ratdeckpro", "fz", "w2.bin"), "rb") as f:
+                same2 = f.read() == b"k" * 3000
+            return "%s content=%s" % (ans, same and same2)
+        case("write fails at write %d" % at, r"done 2 0 .*content=True", failed_write)
     case("empty (end frame only)", r"done 0 0", lambda: send_stream(dev, b""))
     case("dotdot names", r"done 0 0", lambda: send_stream(dev, tar_bytes([
         ("ratdeckpro/../evil1", b"e"), ("../../evil2", b"e"), ("/abs/evil3", b"e"), ("ratdeckpro/x/../../evil4", b"e")])))
