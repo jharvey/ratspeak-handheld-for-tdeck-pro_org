@@ -747,6 +747,10 @@ void saveBatteryCal(uint8_t v) {
 void learnFullCharge(bool full, bool fallback, int rawSoc) {
     static uint32_t since = 0;
     static int episodeMax = -1;
+    // A real full charge ends near 4.2 V. "Done" lower down is the charger's state from before
+    // the limit was raised (TDP-COM8, 2026-12-06: done at 4.111 V right after "batcal reset",
+    // under the 100 mV recharge threshold, so it never charged on): not a full charge.
+    if (full && g_bat.valid && g_bat.volts < 4.15f) full = false;
     if (!full || rawSoc < 0) { since = 0; episodeMax = -1; return; }
     if (!since) since = millis() ? millis() : 1;
     if (rawSoc > episodeMax) episodeMax = rawSoc;
