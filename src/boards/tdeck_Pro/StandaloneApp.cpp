@@ -659,7 +659,11 @@ void saveEmptyCal(uint8_t v);
 // Charge limit (Settings > Battery > "Charge to"): how full the charger fills the battery.
 // A lithium cell ages mostly while it sits at full voltage, so stopping lower gives it a much
 // longer life, at the price of running time. Kept per unit in NVS rs_bat "chgLim".
-//   0 Full: 4.208 V   1 Long life: 4.048 V, about 80 % (the default)   2 Storage: 3.856 V, about 50 %
+//   0 Full: 4.208 V   1 Long life: 4.048 V, about 90 % (the default)   2 Storage: 3.856 V, about 75 %
+// (Measured on the gauges of 4 radios, 2026-12-06: at rest on USB after a Long life charge 3.96 V
+// = 87 %, just after it ~95 %; 3.86 V = ~77 %. The labels said 80 % and 50 %, textbook figures.
+// 3.856 V is the lowest stop the charger chip has (BQ25896: 3.840 V + 16 mV steps), so Storage
+// cannot go lower by voltage.)
 // It only stops charging above the limit: a fuller battery is not drained down to it.
 // "Full charge once" (the row below it; NVS "chgOnce"): the next charge goes to 100 %, for a trip
 // or to let the gauge see a full battery again (its calibration is learned there), then the
@@ -669,12 +673,13 @@ void saveEmptyCal(uint8_t v);
 // day of the last full charge is kept (NVS "chgFullAt", clock time); without a set clock
 // nothing happens. A radio that stays on USB would then sit at 100 % for months, since it runs
 // from USB and the battery is not used: so after such a charge it runs from its battery (the
-// charger's input switched off, "chgDrain") until it is back at its level, 80 % or 55 %. That
+// charger's input switched off, "chgDrain") until it is back at its level, 88 % or 75 %. That
 // also gives the learned capacity a long discharge to measure. A full charge asked for by hand
 // (a trip, "Leave storage") is not run down again.
 constexpr uint8_t kChargeLimitDefault = 1;
 constexpr uint32_t kChargeFullEveryS[3] = {0, 90UL * 86400UL, 180UL * 86400UL};
-constexpr int kChargeDrainTo[3] = {100, 80, 55};             // % at which the run-down ends
+constexpr int kChargeDrainTo[3] = {100, 88, 75};             // % at which the run-down ends (the
+                                                             // level each limit really holds)
 uint8_t g_chargeLimit = kChargeLimitDefault;
 bool g_chargeOnce = false;
 // Charging speed (owner, 2026-12-02): the charger chip's own default lets about 1.5 A into
@@ -688,8 +693,8 @@ bool g_chargeAuto = false;                   // the full charge under way was st
 bool g_chargeDrain = false;                  // running from the battery down to the level
 uint32_t g_chargeFullAt = 0;                 // clock time of the last full charge, 0 = not known yet
 uint8_t chargeLimitNow() { return g_chargeOnce ? 0 : g_chargeLimit; }   // what the charger is told
-constexpr const char* kChgName[3] = {"Full (100%)", "Long life (about 80%)", "Storage (about 50%)"};
-constexpr const char* kChgShort[3] = {"Full 100%", "Long life ~80%", "Storage ~50%"};   // fits the footer
+constexpr const char* kChgName[3] = {"Full (100%)", "Long life (about 90%)", "Storage (about 75%)"};
+constexpr const char* kChgShort[3] = {"Full 100%", "Long life ~90%", "Storage ~75%"};   // fits the footer
 void chargeLimitSet(uint8_t v);
 void chargeOnceSet(bool on, bool byCalendar);
 void chargeLeaveOrOnce();
@@ -1009,7 +1014,9 @@ bool readBattery() {
     g_pctUnscaled = pct;
     if (g_emptyPct && pct >= 0 && pct < 100)                // the learned empty point reads 0 %
         pct = constrain((pct - (int)g_emptyPct) * 100 / (100 - (int)g_emptyPct), 0, 99);
-    if (chargeDone) pct = 100;    // charger says full: it is full
+    // Charger says full: it is full. Not at a charge limit: there "done" means "at the limit"
+    // (Long life ~90 %), and showing 100 hid that (TDP-1448 read 100 with the gauge at 88 %).
+    if (chargeDone && !chargeLimitNow()) pct = 100;
 
 #if defined(SIMULATOR)
     if (g_fakeBat >= 0) pct = g_fakeBat;      // console "fake bat <pct>" (tests)
@@ -18359,7 +18366,7 @@ void chargeLeaveOrOnce() {
     } else chargeOnceSet(!g_chargeOnce, false);
 }
 // Home Assistant's "Charge to" list (voice/HaVoice.h): the three limits, and leaving storage.
-const char* const kHaCharge[4] = {"Full (100%)", "Long life (about 80%)", "Storage (about 50%)", "Full once, then Long life"};
+const char* const kHaCharge[4] = {"Full (100%)", "Long life (about 90%)", "Storage (about 75%)", "Full once, then Long life"};
 void haChargePick(int i) {
     if (i >= 0 && i < 3) { chargeLimitSet((uint8_t)i); if (i == 2 && g_chargeFast) chargeFastSet(false); }
     else if (i == 3) { if (g_chargeLimit != 1) chargeLimitSet(1); chargeOnceSet(true, false); }
@@ -21419,7 +21426,7 @@ void handleSerialLine(char* p) {
         return;
     }
     if (!strcmp(p, "msglogtest") || !strncmp(p, "msglogtest ", 11)) { msgLogSelfTest(p[10] ? atoi(p + 11) : 0); return; }
-    if (!strcmp(p, "chglimit") || !strncmp(p, "chglimit ", 9)) {   // chglimit [0 full | 1 about 80 % | 2 storage]
+    if (!strcmp(p, "chglimit") || !strncmp(p, "chglimit ", 9)) {   // chglimit [0 full | 1 long life, about 90 % | 2 storage, about 75 %]
         if (p[8] && p[9] >= '0' && p[9] <= '2') chargeLimitSet((uint8_t)(p[9] - '0'));
         else if (!strcmp(p, "chglimit once")) chargeOnceSet(true, false);
         else if (!strcmp(p, "chglimit fast")) chargeFastSet(true);

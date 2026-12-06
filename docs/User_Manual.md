@@ -452,12 +452,16 @@ mostly while it sits full, so the radio can stop charging lower:
 | Choice | Charges to | For |
 |---|---|---|
 | Full (100%) | 4.21 V | a trip where every hour counts |
-| Long life (about 80%) | 4.05 V | the default. Every day, and a radio that stays on USB: about a fifth less running time, a battery that lasts two to four times as many charges |
-| Storage (about 50%) | 3.86 V | a radio put away for months |
+| Long life (about 90%) | 4.05 V | the default. Every day, and a radio that stays on USB: about a tenth less running time, a battery that lasts two to four times as many charges |
+| Storage (about 75%) | 3.86 V | a radio put away for months; the lowest the charger chip can stop at |
+
+The percentages are what the radios' battery gauges really read at these voltages (measured on
+four radios, December 2026): after a Long life charge about 95 %, settling to about 87 % while
+it sits on USB (the charger starts again only after the voltage has dropped a little).
 
 The limit only stops the charging: a fuller battery is not emptied down to it. It also holds
 while the radio sleeps or is switched off. With a limit set, the Battery page says "charged to the
-limit", and the % stays below 100.
+limit", and the % shows the real level (about 90), not 100.
 
 Row 15 **Full charge once**: the next charge goes to 100 % (before a trip), then the limit is back
 by itself.
@@ -466,7 +470,7 @@ by itself.
 radio makes one by itself: with Long life every 90 days, with Storage every 180 days (the row says
 in how many days). A radio that stays on USB would then sit full for months, because it runs from
 USB and does not use its battery. So after that charge it runs from its own battery, with USB
-still plugged in, until it is back at its level (80 % or 55 %); the Battery page says
+still plugged in, until it is back at its level (88 % or 75 %); the Battery page says
 "calibrating: on battery to the level". That takes a few hours and the radio works as usual.
 A full charge you ask for yourself is not run down again. Running the battery empty is never
 needed.

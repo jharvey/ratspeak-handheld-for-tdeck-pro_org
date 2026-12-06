@@ -593,11 +593,12 @@ for every message.
 
 Video: [Charge_limit_and_storage.mp4](videos/Charge_limit_and_storage.mp4)
 
-A lithium battery ages mostly while it sits full. The radio charges to about 80 % unless you
+A lithium battery ages mostly while it sits full. The radio charges to about 90 % unless you
 choose otherwise.
 
 1. **M**, **S**, **6** (Battery). Row 14, **Charge to**: **Enter** steps through
-   **Long life (about 80%)**, **Storage (about 50%)** and **Full (100%)**.
+   **Long life (about 90%)**, **Storage (about 75%)** and **Full (100%)**. The battery % shows
+   the real level, so after a Long life charge it reads about 90, not 100.
 2. **Storage** is for a radio put away for months, or one that stays on USB all the time (a Home
    Assistant voice unit). The inbox and an open chat then say **IN STORAGE MD --> M.S.6.9.7**.
 3. Out of storage in one step: **M**, **S**, **6**, **9**, **7** (row 15) **Leave storage**.

@@ -1,33 +1,33 @@
 # Charge limit (Settings > Battery > "Charge to"): the charger's target voltage is 4.048 V
-# (long life, about 80 %, the default), 4.208 V (full) or 3.856 V (storage, about 50 %), kept in
+# (long life, about 90 %, the default), 4.208 V (full) or 3.856 V (storage, about 75 %), kept in
 # the settings. "Full charge once": the next charge goes to 4.208 V, then the limit is back.
 #   run-script.bat scripts/charge_limit.txt chg fresh
 expect 60000 [BOOT] ready
 serial wiz skip
 wait 2000
 serial chglimit
-expect 3000 [BAT] charge limit: Long life (about 80%), 4.048 V
+expect 3000 [BAT] charge limit: Long life (about 90%), 4.048 V
 serial chglimit 0
 expect 3000 [BAT] charge limit: Full (100%), 4.208 V
 serial chglimit 2
-expect 3000 [BAT] charge limit: Storage (about 50%), 3.856 V
+expect 3000 [BAT] charge limit: Storage (about 75%), 3.856 V
 serial chglimit 1
-expect 3000 [BAT] charge limit: Long life (about 80%), 4.048 V
+expect 3000 [BAT] charge limit: Long life (about 90%), 4.048 V
 serial chglimit once
-expect 3000 [BAT] charge limit: Long life (about 80%) (full once), 4.208 V
+expect 3000 [BAT] charge limit: Long life (about 90%) (full once), 4.208 V
 serial chglimit 1
-expect 3000 [BAT] charge limit: Long life (about 80%), 4.048 V
+expect 3000 [BAT] charge limit: Long life (about 90%), 4.048 V
 # Charging speed: gentle (about 0.7 A) unless Fast charge is on; Storage is always gentle.
 serial chglimit
 expect 3000 [BAT] charging speed: gentle, up to 0.70 A
 serial chglimit fast
 expect 3000 [BAT] charging speed: fast, up to 1.54 A
 serial chglimit 2
-expect 3000 [BAT] charge limit: Storage (about 50%), 3.856 V
+expect 3000 [BAT] charge limit: Storage (about 75%), 3.856 V
 serial chglimit
 expect 3000 [BAT] charging speed: gentle, up to 0.70 A
 serial chglimit 1
-expect 3000 [BAT] charge limit: Long life (about 80%), 4.048 V
+expect 3000 [BAT] charge limit: Long life (about 90%), 4.048 V
 serial chglimit gentle
 expect 3000 [BAT] charging speed: gentle, up to 0.70 A
 # The learned empty point reads 0 %: at 12 % learned, 56 % shows as 50 %.
@@ -45,33 +45,33 @@ usb on
 serial chglimit due
 expect 3000 [BAT] last full charge: 181 days ago
 expect 40000 [BAT] 90 days since the last full charge: the next charge goes to 100%
-expect 3000 [BAT] charge limit: Long life (about 80%) (full once), 4.208 V
+expect 3000 [BAT] charge limit: Long life (about 90%) (full once), 4.208 V
 serial chglimit 1
-expect 3000 [BAT] charge limit: Long life (about 80%), 4.048 V
+expect 3000 [BAT] charge limit: Long life (about 90%), 4.048 V
 # Out of storage in one step: a full charge now, Long life from then on.
 serial chglimit 2
-expect 3000 [BAT] charge limit: Storage (about 50%), 3.856 V
+expect 3000 [BAT] charge limit: Storage (about 75%), 3.856 V
 serial chglimit leave
 expect 3000 [BAT] out of storage: to 100% once, then Long life
 serial chglimit
-expect 3000 [BAT] charge limit: Long life (about 80%) (full once), 4.208 V
+expect 3000 [BAT] charge limit: Long life (about 90%) (full once), 4.208 V
 serial chglimit 1
-expect 3000 [BAT] charge limit: Long life (about 80%), 4.048 V
+expect 3000 [BAT] charge limit: Long life (about 90%), 4.048 V
 # After the calendar's full charge the radio runs from its battery down to its level
-# (Storage: 55 %), then takes USB power again.
+# (Storage: 75 %), then takes USB power again.
 serial chglimit 2
-expect 3000 [BAT] charge limit: Storage (about 50%), 3.856 V
+expect 3000 [BAT] charge limit: Storage (about 75%), 3.856 V
 usb on
 battery 95
 wait 3000
 serial chglimit drain
-expect 3000 [BAT] calibration: running from the battery down to 55%
+expect 3000 [BAT] calibration: running from the battery down to 75%
 serial chglimit
 expect 3000 (running down)
 battery 50
 expect 40000 [BAT] calibration done: back on USB power
 serial chglimit 1
-expect 3000 [BAT] charge limit: Long life (about 80%), 4.048 V
+expect 3000 [BAT] charge limit: Long life (about 90%), 4.048 V
 usb off
 # On the Battery page: row 14 (9, 6) steps through the three, row 15 (9, 7) is the one full charge.
 key SPACE
@@ -86,9 +86,9 @@ key 9
 wait 800
 key 7
 wait 1500
-expect 3000 [BAT] charge limit: Long life (about 80%) (full once), 4.208 V
+expect 3000 [BAT] charge limit: Long life (about 90%) (full once), 4.208 V
 wait 1500
 shot chg-01-battery-page.png
 serial chglimit 1
-expect 3000 [BAT] charge limit: Long life (about 80%), 4.048 V
+expect 3000 [BAT] charge limit: Long life (about 90%), 4.048 V
 quit

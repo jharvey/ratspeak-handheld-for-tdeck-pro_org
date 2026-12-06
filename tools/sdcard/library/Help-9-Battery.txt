@@ -23,7 +23,7 @@ Battery % wrong, a new radio, or RatSpeak just put on it for the first time? The
 
 Low-battery notice: M, S, 6, 9, 4. Off by default. Pick the %, and who gets it: once per discharge they get "Battery dying (9%)" with your last position.
 
-Charge limit: M, S, 6, 9, 6 "Charge to". Long life (about 80%) is the normal choice: a battery kept full ages fast. Storage (about 50%) is for a radio put away, or one that stays on USB. Full (100%) is for a trip. Enter steps through them.
+Charge limit: M, S, 6, 9, 6 "Charge to". Long life (about 90%) is the normal choice: a battery kept full ages fast. Storage (about 75%, the lowest the charger can stop at) is for a radio put away, or one that stays on USB. Full (100%) is for a trip. Enter steps through them.
 
 In Storage the inbox says IN STORAGE MD --> M.S.6.9.7. "Leave storage" (M, S, 6, 9, 7) charges to 100% once and then keeps to Long life. With Long life, the same row (9, 7) is "Full charge once" for a trip.
 
