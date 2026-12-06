@@ -54,7 +54,7 @@ key V
 wait 500
 key V
 wait 3000
-caption 9 opens them, numbered 1 to 8 again. First: Full-charge cal, the radio learns what "full" is on this battery.
+caption 9 opens them, numbered 1 to 8 again. First: Calibrated, yes once this battery has been charged full and run empty.
 wait 1500
 key 9
 wait 3500

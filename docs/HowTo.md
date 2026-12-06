@@ -21,7 +21,7 @@ Follow these in order; each has a video. The same steps are on the radio itself:
 2. First start, the setup wizard: [First start](#first-start-the-setup-wizard),
    [First_start.mp4](videos/First_start.mp4).
 3. Calibrate the battery once: charge full, run until it switches itself off, charge full
-   again ([User Manual 2.4](User_Manual.md#24-calibrate-the-battery-once),
+   again; Battery page row 9 then says **Calibrated: yes** ([User Manual 2.4](User_Manual.md#24-calibrate-the-battery-once),
    [Charging_and_battery.mp4](videos/Charging_and_battery.mp4)).
 4. Your first contact: [Add a contact](#add-a-contact), [add_contact.mp4](videos/add_contact.mp4).
 5. More contacts: repeat step 4, or [swap contact cards](#swap-contacts-send-a-contact-card)
@@ -623,10 +623,11 @@ Video: [Charging_and_battery.mp4](videos/Charging_and_battery.mp4)
 
 1. Plug a USB-C charger in. The battery icon at the top left shows the charging sign.
 2. **M**, **S**, **6** (Battery): voltage, charge in %, the current going in (+) or out (-).
-3. **V** goes down, then **9** (More): row 9 Full-charge cal, row 11 Time left (measured from your own use; Enter opens what switching WiFi, GPS, LoRa or Bluetooth on or off would give).
+3. **V** goes down, then **9** (More): row 9 Calibrated (yes once the battery has been charged full and run empty), row 11 Time left (measured from your own use; Enter opens what switching WiFi, GPS, LoRa or Bluetooth on or off would give).
 
 New radio, or the % looks wrong? Charge it full, use it until it switches itself off, and
-charge it full again. After that the % is right.
+charge it full again. After that the % is right, and row 9 says **Calibrated: yes**. Until
+then the radio charges to 100 % whatever the charge limit says.
 
 ## Energy modes
 

@@ -5,6 +5,14 @@
 expect 60000 [BOOT] ready
 serial wiz skip
 wait 2000
+# Not calibrated yet: the first charge goes to Full whatever the limit says.
+serial batcal
+expect 3000 [BATCAL] calibrated no: charge Full, run empty
+serial chglimit
+expect 3000 [BAT] charge limit: Long life (about 90%) (Full until the first full charge: calibration), 4.208 V
+# As if that full charge had happened: the limit from now on.
+serial batcal full 100
+expect 3000 [BATCAL] calibrated no: run it empty once
 serial chglimit
 expect 3000 [BAT] charge limit: Long life (about 90%), 4.048 V
 serial chglimit 0

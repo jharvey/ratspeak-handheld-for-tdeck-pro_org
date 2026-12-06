@@ -648,6 +648,7 @@ int chargerReadReg(uint8_t reg) {
 // 100% (the charger terminates first), so its SOC tops out ~85%. Each device learns
 // the raw gauge SOC at a real charge-done and scales by it. Stored per device in NVS.
 uint8_t g_fullSoc = 100;          // raw gauge SOC that means "full" (30..100)
+bool g_fullLearned = false;       // g_fullSoc comes from a real full charge (NVS key present)
 // The empty end (owner, 2026-12-02: TDP-179C and TDP-17CC switched off empty while they showed
 // 10 and 12 %). When the radio switches itself off with an empty battery, the % it showed then
 // is remembered (NVS rs_bat "emptyPct", the mean of the last ones, 0..30), and from then on the
@@ -692,7 +693,10 @@ bool g_chargeFast = false;
 bool g_chargeAuto = false;                   // the full charge under way was started by the calendar
 bool g_chargeDrain = false;                  // running from the battery down to the level
 uint32_t g_chargeFullAt = 0;                 // clock time of the last full charge, 0 = not known yet
-uint8_t chargeLimitNow() { return g_chargeOnce ? 0 : g_chargeLimit; }   // what the charger is told
+// What the charger is told. Until the radio has seen one real full charge (g_fullLearned) it
+// charges to Full whatever the limit says: that charge is the first step of the calibration
+// (owner, 2026-12-06: first-time operation calibrates the battery); after it, the limit.
+uint8_t chargeLimitNow() { return g_chargeOnce || !g_fullLearned ? 0 : g_chargeLimit; }
 constexpr const char* kChgName[3] = {"Full (100%)", "Long life (about 90%)", "Storage (about 75%)"};
 constexpr const char* kChgShort[3] = {"Full 100%", "Long life ~90%", "Storage ~75%"};   // fits the footer
 void chargeLimitSet(uint8_t v);
@@ -718,7 +722,8 @@ void loadBatteryCal() {
         p.end();
     }
     if (g_chargeLimit > 2) g_chargeLimit = kChargeLimitDefault;
-    Serial.printf("[BAT] full-charge cal = %u%%\n", (unsigned)g_fullSoc);
+    if (p.begin("rs_bat", true)) { g_fullLearned = p.isKey("fullSoc"); p.end(); }
+    Serial.printf("[BAT] full-charge cal = %u%% (%s)\n", (unsigned)g_fullSoc, g_fullLearned ? "learned" : "default");
 }
 
 void saveEmptyCal(uint8_t v) {
@@ -730,6 +735,7 @@ void saveEmptyCal(uint8_t v) {
 
 void saveBatteryCal(uint8_t v) {
     g_fullSoc = v;
+    g_fullLearned = true;
     Preferences p;
     if (p.begin("rs_bat", false)) { p.putUChar("fullSoc", v); p.end(); }
     Serial.printf("[BAT] full-charge cal learned = %u%%\n", (unsigned)v);
@@ -861,8 +867,11 @@ void useLoad() {
 }
 
 // At the empty switch-off: what came out since the gauge's full point.
-void useLearn() {
-    if (!g_bat.valid || g_bat.usb || g_bat.fccMah < 500 || g_bat.avgMa < -150 || g_bat.avgMa > 0) return;
+// bench: a "bench empty" run (USB plugged in, charger input off), so USB does not rule it out.
+// Counted from the full point, so only once a real full charge has set it.
+void useLearn(bool bench = false) {
+    if (!g_bat.valid || (g_bat.usb && !bench) || g_bat.fccMah < 500 || g_bat.avgMa < -150 || g_bat.avgMa > 0) return;
+    if (!g_fullLearned) { Serial.println("[BAT] usable: not learned (no full charge seen yet; charge to Full first)"); return; }
     const float full = g_bat.fccMah * g_fullSoc / 100.0f, used = full - g_bat.remMah;
     if (used < 600 || used > 2800) { Serial.printf("[BAT] usable: %.0f mAh not plausible, kept %u\n", used, (unsigned)g_useMah); return; }
     g_useMah = (uint16_t)(g_useLearned ? (g_useMah + used) / 2 + 0.5f : used + 0.5f);
@@ -871,6 +880,34 @@ void useLearn() {
     if (p.begin("rs_bat", false)) { p.putUShort("useMah", g_useMah); p.end(); }
     Serial.printf("[BAT] usable: this discharge %.0f mAh -> %u mAh\n", used, (unsigned)g_useMah);
     soakLog("BAT usable %.0f mAh this discharge -> %u", used, (unsigned)g_useMah);
+}
+
+// Battery calibration (owner, 2026-12-06: "a flag to see if it's been calibrated"). Calibrated =
+// the radio has seen one real full charge (Full, not a limit: g_fullLearned) and, after it, one
+// run down to the empty switch-off (g_useLearned). Until then the built-in defaults are used
+// (usable 1190 mAh, within ~3 % on the radios measured), and on a gauge set up for another
+// battery (3000 mAh on two radios) the % rests on the voltage. First-time notes: charge to Full
+// once, then run it down until it switches off (or console "bench empty" on USB).
+bool batCalibrated() { return g_fullLearned && g_useLearned; }
+const char* batCalText() {
+    return batCalibrated() ? "yes"
+         : !g_fullLearned && !g_useLearned ? "no: charge Full, run empty"
+         : !g_fullLearned ? "no: charge to Full once"
+         : "no: run it empty once";
+}
+// Forget what was learned (back to the defaults). The charge settings stay.
+void batCalReset() {
+    Preferences p;
+    if (p.begin("rs_bat", false)) {
+        for (const char* k : {"fullSoc", "emptyPct", "useMah", "capMah", "capW", "capN"})
+            if (p.isKey(k)) p.remove(k);
+        p.end();
+    }
+    g_fullSoc = 100; g_fullLearned = false;
+    g_emptyPct = 0;
+    g_useMah = kUsableMah; g_useLearned = false;
+    g_capMah = g_capW = g_capN = 0;
+    Serial.println("[BAT] calibration reset to the defaults");
 }
 
 void capAnchor(int pct, const char* how) {
@@ -5836,9 +5873,8 @@ void buildSettingsRowsAll(Page p) {      // every row; buildSettingsRows() then 
         srow(RK_INFO, "Gauge flags", "0x%04X", (unsigned)g_bat.flags);
         srow(RK_INFO, "Capacity", "%u / %u mAh", (unsigned)g_bat.remMah, (unsigned)g_bat.fccMah);
         srow(RK_MENU, "Battery log", "%s%s", g_batLogInternal ? "INT " : "", g_batLogSd ? "SD" : (g_batLogInternal ? "" : "off"));
-        srow(RK_INFO, "Full-charge cal", g_fullSoc < 100 ? "gauge %u%% = 100%%" : "none yet (charge to full)",
-             (unsigned)g_fullSoc);
-        srow(RK_ACTION, "Reset calibration", g_fullSoc < 100 ? "Enter = reset" : "-");
+        srow(RK_INFO, "Calibrated", "%s", batCalText());
+        srow(RK_ACTION, "Reset calibration", g_fullLearned || g_useLearned || g_emptyPct ? "Enter = reset" : "-");
         {
             char t[48];
             batLeftText(t, sizeof(t));
@@ -6746,7 +6782,7 @@ void activateSetting(int idx) {
         if (idx == 10) pushPage(PG_TIMELEFT);
         else if (idx == 11) pushPage(PG_LOWBAT);
         else if (idx == 7) pushPage(PG_BATLOG);
-        else if (idx == 9 && g_fullSoc < 100) { saveBatteryCal(100); readBattery(); toast("Calibration reset"); }
+        else if (idx == 9 && (g_fullLearned || g_useLearned || g_emptyPct)) { batCalReset(); readBattery(); toast("Calibration reset"); }
         else if (idx == 13) { chargeLimitSet((uint8_t)((g_chargeLimit + 1) % 3)); requestRedraw(); }
         else if (idx == 14 && g_chargeLimit) { chargeLeaveOrOnce(); requestRedraw(); }
         else if (idx == 15 && g_chargeLimit != 2) { chargeFastSet(!g_chargeFast); requestRedraw(); }
@@ -7966,17 +8002,21 @@ bool copySdToFlash(const char* sdir, const char* fdir, CopyStats& st) {
     return ok;
 }
 
-// Every file and folder under fdir (the folder itself stays). One entry per pass, so
-// nothing is deleted while a listing is open.
-bool wipeFlashDir(const char* fdir) {
+// Every file and folder under fdir (the folder itself stays), except one entry named keep
+// (no path) if given. One entry per pass, so nothing is deleted while a listing is open.
+bool wipeFlashDir(const char* fdir, const char* keep = nullptr) {
     for (;;) {
         char victim[160] = "";
         bool isDir = false;
         if (File d = g_flash.openDir(fdir)) {
-            if (File e = d.openNextFile()) {
-                joinPath(victim, sizeof(victim), fdir, e.name());
+            for (File e = d.openNextFile(); e; e = d.openNextFile()) {
+                const char* nm = e.name();
+                const char* base = strrchr(nm, '/') ? strrchr(nm, '/') + 1 : nm;
+                if (keep && !strcmp(base, keep)) { e.close(); continue; }
+                joinPath(victim, sizeof(victim), fdir, nm);
                 isDir = e.isDirectory();
                 e.close();
+                break;
             }
             d.close();
         }
@@ -8390,10 +8430,45 @@ void restoreAtBoot() {
 // before anything opens the flash, every flash file and every settings namespace is wiped
 // except the saved WiFi networks (rs_wifi), the key they are sealed with (rs_vault) and the
 // remote console set-up (rs_ncon). The unit then starts like a new one (new identity, setup
-// wizard) but rejoins its networks. The SD card is not touched (maps, library, packs stay;
-// old messages / contacts / identity files on the card are removed by the caller first).
+// wizard) but rejoins its networks. On the SD card its own folder is cleared except the maps
+// and the library (wipeSdDir); the card's root (backups, logs) is not touched.
+// Also kept (owner, 2026-12-06: "keep the Wi-Fi password and map data", "keep the calibration
+// values"): the area map in the flash (/intmap) and what the battery has taught the radio
+// (rs_bat: full point, empty point, usable and learned capacity, which belong to this battery);
+// its charge settings (limit, fast charge, the last full charge) go back to the defaults.
+// The SD card's own RatSpeak folder (SD_PATH_ROOT): the message store mirrors identity,
+// contacts, messages, settings and transport there, so a factory reset clears it too (owner,
+// 2026-12-06: "keep the Wi-Fi password and map data ... make it like factory fresh"). Kept: the
+// maps (maps, packs, packs3) and the library. Files on the card's root (backups, logs) are not
+// touched. One entry per pass, like wipeFlashDir.
+bool wipeSdDir(const char* dir, bool top) {
+    static const char* const kKeep[] = {"maps", "packs", "packs3", "library"};
+    for (;;) {
+        char victim[160] = "";
+        bool isDir = false;
+        if (File d = g_sdStore.openDir(dir)) {
+            for (File e = d.openNextFile(); e; e = d.openNextFile()) {
+                const char* nm = e.name();
+                const char* base = strrchr(nm, '/') ? strrchr(nm, '/') + 1 : nm;
+                bool keep = false;
+                if (top) for (const char* k : kKeep) keep = keep || !strcmp(base, k);
+                if (keep) { e.close(); continue; }
+                joinPath(victim, sizeof(victim), dir, base);
+                isDir = e.isDirectory();
+                e.close();
+                break;
+            }
+            d.close();
+        }
+        if (!victim[0]) return true;
+        const bool gone = isDir ? (wipeSdDir(victim, false) && g_sdStore.removeDir(victim)) : g_sdStore.remove(victim);
+        if (!gone) { Serial.printf("[FACTORY] cannot remove SD %s\n", victim); return false; }
+        yield();
+    }
+}
+
 bool factoryKeepNs(const char* ns) {
-    return !strcmp(ns, "rs_wifi") || !strcmp(ns, "rs_vault") || !strcmp(ns, "rs_ncon");
+    return !strcmp(ns, "rs_wifi") || !strcmp(ns, "rs_vault") || !strcmp(ns, "rs_ncon") || !strcmp(ns, "rs_bat");
 }
 
 void factoryAtBoot() {
@@ -8405,11 +8480,17 @@ void factoryAtBoot() {
         p.end();
         if (!want) return;
     }
-    Serial.println("[FACTORY] reset: flash files and settings, keeping WiFi networks and the SD card");
+    Serial.println("[FACTORY] reset: flash files and settings, keeping WiFi networks, the area map, battery calibration and the SD card maps");
     sysScreen("Factory reset", "Erasing...", "Full memory: up to 10 minutes", "Keep it on; it restarts itself");
     int wiped = 0;
     if (g_flash.begin() || recoverCorruptLittleFS()) {
-        if (!wipeFlashDir("/")) Serial.println("[FACTORY] flash wipe incomplete");
+        if (!wipeFlashDir("/", "intmap")) Serial.println("[FACTORY] flash wipe incomplete");   // the area map stays
+    }
+    if (sdMount()) {
+        Serial.printf("[FACTORY] SD %s: %s\n", SD_PATH_ROOT,
+                      wipeSdDir(SD_PATH_ROOT, true) ? "cleared (maps, library kept)" : "clear incomplete");
+        g_sdStore.end();
+        g_sdMounted = false;
     }
     char names[32][16];
     int nn = 0;
@@ -8424,7 +8505,15 @@ void factoryAtBoot() {
         const bool ours = backupNs(names[i]) || !strcmp(names[i], "rs_ota");
         if (ours && !factoryKeepNs(names[i])) { sysimg::nvsEraseNamespace(names[i]); wiped++; }
     }
-    Serial.printf("[FACTORY] %d settings groups wiped (kept rs_wifi, rs_vault, rs_ncon); restarting\n", wiped);
+    {
+        Preferences b;
+        if (b.begin("rs_bat", false)) {
+            for (const char* k : {"chgLim", "chgOnce", "chgFullAt", "chgAuto", "chgFast", "chgDrain"})
+                if (b.isKey(k)) b.remove(k);
+            b.end();
+        }
+    }
+    Serial.printf("[FACTORY] %d settings groups wiped (kept rs_wifi, rs_vault, rs_ncon, battery calibration, /intmap); restarting\n", wiped);
     Preferences p;
     if (p.begin("rs_restore", false)) { p.putString("msg", "Factory reset (WiFi kept)"); p.end(); }
     Serial.flush();
@@ -18298,7 +18387,8 @@ bool chargeLimitApply() {
 }
 void chargeLimitSay() {
     const int r = chargerReadReg(0x06);
-    Serial.printf("[BAT] charge limit: %s%s%s, %.3f V%s\n", kChgName[g_chargeLimit], g_chargeOnce ? " (full once)" : "",
+    Serial.printf("[BAT] charge limit: %s%s%s, %.3f V%s\n", kChgName[g_chargeLimit],
+                  g_chargeOnce ? " (full once)" : !g_fullLearned ? " (Full until the first full charge: calibration)" : "",
                   g_chargeDrain ? " (running down)" : "",
                   3.840 + 0.016 * kChgVreg[chargeLimitNow()],
                   r < 0 ? " (charger does not answer)" : (r >> 2) == kChgVreg[chargeLimitNow()] ? "" : " (NOT set in the charger)");
@@ -18677,7 +18767,9 @@ void powerTick() {
         const bool emptyNow = g_benchEmpty && g_bat.valid && (low >= 10 || g_bat.volts < 3.30f);
         if (emptyNow) {
             Serial.printf("[BENCH] battery empty (%.3f V, %d%%): charging again\n", g_bat.volts, g_pctUnscaled);
+            useLearn(true);
             learnEmptyPoint();
+            Serial.printf("[BAT] calibrated: %s\n", batCalText());
             soakLog("BENCH EMPTY %.3fV %d%%: charging again", g_bat.volts, g_pctUnscaled);
         }
         if (emptyNow || (int32_t)(millis() - g_benchUntil) >= 0 || !g_bat.valid ||
@@ -21180,9 +21272,24 @@ void handleSerialLine(char* p) {
         if (sscanf(p + 6, "%f %f %f %d", &rem, &full, &v, &ma) == 4)
             Serial.printf("[BAT] soc %.1f%% (gauge alone %.1f%%, voltage %.1f%%)\n", batteryPct(rem, full, v, ma, true),
                           gaugePct(rem, full), loadedPct(v + ((ma < 0 ? -ma : 0) - 90) * 0.00015f));
-        else Serial.printf("[BAT] shown %d%%, gauge %d%% %u of %u mAh, full at %u%%, usable %u mAh (%s), %.3f V %d mA, usb %d, done %d\n",
+        else Serial.printf("[BAT] shown %d%%, gauge %d%% %u of %u mAh, full at %u%% (%s), usable %u mAh (%s), %.3f V %d mA, usb %d, done %d, calibrated %s\n",
                            g_bat.pct, g_bat.rawSoc, (unsigned)g_bat.remMah, (unsigned)g_bat.fccMah, (unsigned)g_fullSoc,
-                           (unsigned)g_useMah, g_useLearned ? "measured" : "default", g_bat.volts, (int)g_bat.avgMa, g_bat.usb, g_bat.full);
+                           g_fullLearned ? "learned" : "default", (unsigned)g_useMah, g_useLearned ? "measured" : "default",
+                           g_bat.volts, (int)g_bat.avgMa, g_bat.usb, g_bat.full, batCalibrated() ? "yes" : "no");
+        return;
+    }
+    // batcal: calibrated?  batcal reset: back to the defaults.  batcal full <30..100>: set the full
+    // point by hand (tests; a radio whose full charge is known)
+    if (!strcmp(p, "batcal") || !strcmp(p, "batcal reset") || !strncmp(p, "batcal full ", 12)) {
+        if (!strcmp(p, "batcal reset")) { batCalReset(); readBattery(); }
+        else if (p[6]) {
+            const int v = atoi(p + 12);
+            if (v >= 30 && v <= 100) { saveBatteryCal((uint8_t)v); readBattery(); }
+            else Serial.println("[BATCAL] usage: batcal full <30..100>");
+        }
+        Serial.printf("[BATCAL] calibrated %s: full charge %s (gauge %u%%), run to empty %s (usable %u mAh), empty point %u%%\n",
+                      batCalText(), g_fullLearned ? "seen" : "not yet", (unsigned)g_fullSoc,
+                      g_useLearned ? "seen" : "not yet", (unsigned)g_useMah, (unsigned)g_emptyPct);
         return;
     }
     if (!strncmp(p, "batleft", 7)) {          // batleft [feed <mA> <min>]: estimate (bench: feed drain data)
@@ -22817,8 +22924,8 @@ void handleSerialLine(char* p) {
         applyKeyLight();
         requestRedraw();
     } else if (!strcmp(p, "factory keepwifi")) {
-        // like a new unit, but the saved WiFi networks (and the remote console set-up) stay;
-        // the SD card is not touched (tools/sdcard: clean its messages / contacts first)
+        // like a new unit, but the saved WiFi networks (and the remote console set-up), the area
+        // map, the battery calibration and the SD card's maps and library stay (factoryAtBoot)
         Preferences pr;
         if (pr.begin("rs_restore", false)) { pr.putUChar("factory", 1); pr.end(); }
         Serial.println("[FACTORY] reset at the next boot: restarting now");

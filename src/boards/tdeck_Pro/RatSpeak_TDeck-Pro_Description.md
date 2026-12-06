@@ -1158,7 +1158,11 @@ The same note sits next to the GPS pins in `config/BoardConfig.h`.
 
 The battery gauge often stops at ~85% when full (the charger terminates before the
 gauge sees the taper), so each device learns its own full point at a charge-done and
-scales by it (S.6.9 "Full-charge cal").
+scales by it. S.6.9 "Calibrated" (console `batcal`, `batcal reset`) says yes once the
+radio has seen one real full charge (NVS rs_bat key fullSoc present) and one run to the
+empty switch-off after it (useMah; also from console `bench empty` on USB). Until the
+first full charge it charges to Full whatever the limit is. `factory keepwifi` keeps the
+learned values (and /intmap); the charge settings in rs_bat go back to the defaults.
 
 ---
 

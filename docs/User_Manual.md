@@ -76,8 +76,9 @@ start and prints its address. A new radio then opens the setup wizard
 
 **After a first flash the battery % is not calibrated.** Run the battery once from full to
 empty and back to full ([2.4](#24-calibrate-the-battery-once)) before you trust the % or the
-time left. The same goes after `--erase`. A later update (`flash_app.py`, the SD card or
-WiFi) keeps the calibration.
+time left; the Battery page's **Calibrated** row says **yes** when it is done. The same goes
+after `--erase`. A later update (`flash_app.py`, the SD card or WiFi) and a factory reset
+(console `factory keepwifi`) keep the calibration.
 
 **A radio that already runs RatSpeak** (an update; messages, contacts and settings are kept):
 
@@ -162,13 +163,19 @@ is supplying power (a weak port or data-only cable that lets the battery drain d
 count).
 
 1. Charge it full: leave it on a charger until the Battery page (**M**, **S**, **6**) says
-   full. Use a wall charger or a PC port that really charges.
+   full. Use a wall charger or a PC port that really charges. Until this first full charge
+   the radio charges to 100 % whatever **Charge to** says (Long life and Storage stop short
+   of full, and the radio learns what "full" is only at 100 %); after it, your limit again.
 2. Unplug it and use it until it switches itself off ("BATTERY EMPTY / PLUG IN A USB
-   CHARGER" on the idle screen). Do not top it up part way.
-3. Charge it full again.
+   CHARGER" on the idle screen). Do not top it up part way. (On USB, the console command
+   `bench empty` does the same: the radio runs from its battery with the cable still in,
+   and charges again by itself once it is empty.)
+3. Charge it again.
 
-After this the % and the time left are much more accurate. Do it again if the % starts to
-look wrong. Battery page row 10 (**9**, **2**) resets the calibration.
+The Battery page row 9 **Calibrated** shows how far it got: "no: charge Full, run empty",
+"no: run it empty once", then **yes**. Console: `batcal`. After this the % and the time left
+are much more accurate. Do it again if the % starts to look wrong. Battery page row 10
+(**9**, **2**) resets the calibration to the defaults (console `batcal reset`).
 
 When a radio switches itself off empty it also learns where its battery is really empty
 (Battery page row 17: **9**, **9**, **1**, "Empty point"): that % reads 0 % from then on, so the last hours are
@@ -875,7 +882,7 @@ row 5); in Minimal only row 1 (Mode) is there.
 | 4 | **Screen & I/O** | 1 Theme (White paper / Black ink) · 2 Idle splash · 3 Key backlight |
 | 4.2 | Idle splash | 1 Off · 2 On, no password · 3 On + password · 4 Timeout (10-99999 s) · 5 Set / Change password · 6 Remove password · 7 Lock now · 8 Idle screen · 9 If-found details · 10 If found: my address shown / hidden |
 | 5 | **Power** | 1 Full power · 2 Balanced · 3 Eco · 4 Saver · 5 Ultra-low · 6 On demand · 7 Check-in (and its schedule) · 8 Custom · 9 Energy monitor · 10 Full power on USB · 11 Standby when idle · 12 Standby after · 13 Switch off (storage; daily contact) · 14 Now · 15 Battery draw · 16 Capacity the times use |
-| 6 | **Battery** | 1 Voltage · 2 Charge · 3 Avg current · 4 Status · 5 USB power · 6 Gauge flags · 7 Capacity · 8 Battery log · 9 Full-charge cal · 10 Reset calibration · 11 Time left (a page) · 12 Low-battery notice · 13 Learned capacity · 14 Charge to · 15 Full charge once · 16 Fast charge · 17 Empty point |
+| 6 | **Battery** | 1 Voltage · 2 Charge · 3 Avg current · 4 Status · 5 USB power · 6 Gauge flags · 7 Capacity · 8 Battery log · 9 Calibrated · 10 Reset calibration · 11 Time left (a page) · 12 Low-battery notice · 13 Learned capacity · 14 Charge to · 15 Full charge once · 16 Fast charge · 17 Empty point |
 | 7 | **Identity** | 1 Address 1-16 · 2 Display name · 3 Address 17-32 · 4 Announce ID · 5 Identities · 6 Run setup wizard · 7 Share all contacts · 8 Export contacts (SD) · 9 Import contacts (SD) · 10 Phone / PC setup page |
 | 8 | **LoRa** (Advanced) | 1 Radio · 2 Frequency · 3 Link preset (Long Fast, Long Slow, Medium, Fast Short) · 4 Last RSSI · 5 Last SNR · 6 Range test · 7 Relay for others |
 | 9 | **Alerts** | 1 Beep on message · 2 Vibrate on message · 3 Volume · 4 Test alert · 5 Arrival alerts · 6 Quiet hours · 7 SOS sends to · 8 SOS button (hold 3 s) |
@@ -1061,7 +1068,7 @@ only at a wider zoom, the map goes to that zoom by itself and the bottom line sa
 radio's own storage (at most 6 MB, and only while 1.5 MB of the storage stays free for messages
 and settings; for example New England to Pennsylvania at zoom 7 to 9 and the cities at zoom 10): `tools/maptiles/area_send.py` cuts the box out of a map build and sends it over the
 WiFi remote console. The map then says **NO SD CARD: world + area map**. A card's map of the same
-place is used first. The area is not in the firmware; a factory reset removes it. Console:
+place is used first. The area is not in the firmware; a firmware update and a factory reset (`factory keepwifi`) keep it. Console:
 `intmap` lists what is stored, `intmap rm` removes it.
 
 **No GPS fix.** In Full and Balanced the GPS is always on; in Eco and Saver it looks every hour. Go
@@ -1097,6 +1104,14 @@ the SOS button off (Alerts row 8).
 
 **Check the hardware.** **M**, **S**, **0** (Diagnostics), row 8 "Check this unit" runs a
 self-test.
+
+**Start again like a new radio, keeping WiFi and maps.** Console `factory keepwifi` (USB or
+the WiFi remote console): the radio restarts, erases its messages, contacts, groups, settings
+and identity (it gets a new address, so others have to add it again) and opens the setup
+wizard. Kept: the saved WiFi networks, the remote console set-up, the area map in its own
+storage, the battery calibration, and on the SD card the maps and the library. On the card
+everything else in the `ratdeckpro` folder is erased; files on the card's top level (backups,
+logs) are left alone. This cannot be undone: make a backup first if you may want anything back.
 
 ---
 
