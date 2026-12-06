@@ -7012,7 +7012,45 @@ uint32_t buildLineBits() {
     g_buildLineSet = true;
     return g_buildLine;
 }
+// A banner over whatever screen is up (the idle screen draws over the "Receiving maps" page): set
+// while maps come in over USB (sdtar), stamped into every frame just before it goes to the panel,
+// like the build line under it. Empty = no banner.
+char g_usbBanner[56] = "";
+constexpr int kBannerH = 18;
+int bannerTop() { return H - 2 - kBannerH; }
+// Text straight into the frame with an LVGL font (the frame is past LVGL here).
+void stampText(int x, int y, const char* s, bool black) {
+    const lv_font_t* f = &lv_font_montserrat_12;
+    const int base = f->line_height - f->base_line;           // top of the line to the baseline
+    for (; *s && x < W; s++) {
+        const uint32_t c = (uint8_t)*s;
+        lv_font_glyph_dsc_t g;
+        if (!lv_font_get_glyph_dsc(f, &g, c, (uint8_t)s[1])) continue;
+        const uint8_t* bm = g.box_w ? lv_font_get_glyph_bitmap(f, c) : nullptr;
+        if (bm) {
+            const int gx = x + g.ofs_x, gy = y + base - g.box_h - g.ofs_y;
+            const int bpp = g.bpp ? g.bpp : 4, maxv = (1 << bpp) - 1;
+            for (int r = 0; r < g.box_h; r++)
+                for (int q = 0; q < g.box_w; q++) {
+                    const uint32_t bit = (uint32_t)(r * g.box_w + q) * bpp;
+                    const int v = (bm[bit >> 3] >> (8 - bpp - (bit & 7))) & maxv;
+                    const int px = gx + q, py = gy + r;
+                    if (v * 2 > maxv && px >= 0 && px < W && py >= 0 && py < H)
+                        g_display.setPixel((uint16_t)px, (uint16_t)py, black);
+                }
+        }
+        x += g.adv_w;
+    }
+}
+void stampUsbBanner() {
+    if (!g_usbBanner[0]) return;
+    const int y0 = bannerTop();
+    for (int y = y0; y < y0 + kBannerH; y++)                   // a solid bar, the text cut out of it
+        for (int x = 0; x < W; x++) g_display.setPixel((uint16_t)x, (uint16_t)y, !g_cfg.dark);
+    stampText(4, y0 + 2, g_usbBanner, g_cfg.dark);
+}
 void stampBuildLine() {
+    stampUsbBanner();
     const uint32_t bits = buildLineBits();
     for (int x = 0; x < W; x++) {
         bool ink;
@@ -20565,6 +20603,8 @@ uint32_t g_drainAt = 0;                      // after an error: chunks still und
 uint32_t g_endAt = 0;                        // the last .tar ended: the normal screen comes back a bit later
 uint32_t g_lastAt = 0, g_frames = 0, g_files = 0, g_skipped = 0, g_t0 = 0, g_shownAt = 0;
 uint64_t g_bytes = 0;
+uint64_t g_sessBytes = 0;                    // the whole send (many .tar files one after another)
+uint32_t g_sessT0 = 0, g_sessEndMs = 0;
 // the tar reader
 enum St : uint8_t { HDR, DATA, LONGNAME, PAD };
 St g_st = HDR;
@@ -20670,14 +20710,27 @@ void peek(uint8_t* dst, size_t n) {
     if (n > first) memcpy(dst + first, g_ring, n - first);
 }
 
+// The banner (over any screen, also the idle one) says it all the time; the full "Receiving maps"
+// page only when a send starts, so the panel and its bus are not tied up redrawing a whole page
+// every 30 s (the idle screen drew over it anyway, owner 2026-12-06).
 void screen(bool force) {
     if (!force && millis() - g_shownAt < 30000) return;   // e-ink: every 30 s at most
+    const bool first = !g_shownAt;
     g_shownAt = millis();
-    char l2[48], l3[48];
-    const uint32_t s = (millis() - g_t0) / 1000;
-    snprintf(l2, sizeof(l2), "%lu files, %lu MB", (unsigned long)(g_files + g_skipped), (unsigned long)(g_bytes >> 20));
-    snprintf(l3, sizeof(l3), s ? "%lu KB/s - keep the cable in" : "Keep the cable in", (unsigned long)(g_bytes / 1024 / (s ? s : 1)));
-    sysScreen("Receiving maps", "Over USB (map picker)", l2, l3);
+    const uint64_t b = g_sessBytes + g_bytes;
+    const uint32_t s = (millis() - g_sessT0) / 1000;
+    char amt[16];
+    if (b >= 1000000000ULL) snprintf(amt, sizeof(amt), "%lu.%lu GB", (unsigned long)(b / 1000000000ULL), (unsigned long)(b / 100000000ULL % 10));
+    else snprintf(amt, sizeof(amt), "%lu MB", (unsigned long)(b / 1000000ULL));
+    if (s >= 5) snprintf(g_usbBanner, sizeof(g_usbBanner), "USB: receiving maps  %s  %lu KB/s", amt, (unsigned long)(b / 1000 / s));
+    else snprintf(g_usbBanner, sizeof(g_usbBanner), "USB: receiving maps - keep the cable in");
+    if (first) {
+        char l2[48];
+        snprintf(l2, sizeof(l2), "%lu files, %s", (unsigned long)(g_files + g_skipped), amt);
+        sysScreen("Receiving maps", "Over USB (map picker)", l2, "Keep the cable in");
+    } else {
+        g_display.partialRefresh(0, (uint16_t)bannerTop(), W, kBannerH);   // only the banner's rows
+    }
 }
 
 void finish(const char* err) {               // err == nullptr: done
@@ -20705,6 +20758,9 @@ void finish(const char* err) {               // err == nullptr: done
     Serial.printf("[SDTAR] %lu frames, %lu KB/s\n", (unsigned long)g_frames,
                   (unsigned long)(g_bytes / 1024 / ((millis() - g_t0) / 1000 + 1)));
     g_endAt = millis() | 1;                     // the picker sends the next .tar within seconds: keep the screen
+    g_sessBytes += g_bytes;
+    g_bytes = 0;
+    g_sessEndMs = millis() | 1;
 }
 
 uint64_t octal(const uint8_t* p, size_t n) {
@@ -20888,6 +20944,7 @@ void start(const char* args) {
     }
 #endif
     g_endAt = 0;
+    if (!g_shownAt) { g_sessBytes = 0; g_sessT0 = millis(); }   // a new send (not the next .tar of one)
     screen(!g_shownAt || millis() - g_shownAt > 30000);     // already showing from the last .tar: leave it
 }
 
@@ -20898,11 +20955,15 @@ bool active() { return g_on; }
 bool drain() {
     // (signed: g_endAt / g_drainAt are millis() | 1, which can lie 1 ms ahead; unsigned "now - then"
     // then wrapped to ~4e9 and the drain ended at once, half the time: found by sdtar_fuzz.py)
-    if (g_endAt && (int32_t)(millis() - g_endAt) > 4000) {  // no next .tar: back to the normal screen
+    // No next .tar for a minute: the send is over; the banner goes and the normal screen comes back.
+    // (A minute, not seconds: the PC may take a while to get a big .tar ready between two.)
+    if (g_endAt && (int32_t)(millis() - g_endAt) > 60000) {
         g_endAt = 0;
         g_shownAt = 0;
+        g_usbBanner[0] = 0;
         g_fullRefreshReq = true;
         requestRedraw();
+        if (g_idleActive) g_idlePanelWait = true;           // the idle screen repaints (without it) soon
     }
     if (!g_drainAt) return false;
     // A clean line that starts a new transfer or checks the card (the sender going on right away)

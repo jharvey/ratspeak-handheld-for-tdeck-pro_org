@@ -1056,7 +1056,12 @@ Speed on 179C (2026-12-05): **~410 KB/s** onto the card, against 75 KB/s with `s
 - each file stays open from first to last byte (sdput opened, appended and closed per 16 KB);
 - whole .tar files: one command for the hundreds of packs in one;
 - during a transfer the loop does its normal round only every 250 ms (WiFi, mesh and relay stay up),
-  draws nothing and does not sleep; the screen shows "Receiving maps" (at most every 30 s).
+  draws nothing and does not sleep; the screen shows "Receiving maps" when a send starts, and a
+  banner along the bottom ("USB: receiving maps 9.1 GB 410 KB/s", the whole send) is stamped into
+  every frame (like the build line), so it also shows over the idle screen; only its rows are
+  refreshed, every 30 s. It goes a minute after the last .tar (2026-12-06).
+- a card write error (errno 5 seen once in hours) closes and reopens the file (`r+`), seeks back to
+  the last confirmed byte and writes the piece again, up to 3 times; `sdtar fail=N` fakes it for tests.
 HWCDC can also leave a short answer in its TX ring (the IN_EMPTY interrupt cleared while the FIFO was
 not writable): the reader calls `Serial.flush()` for 300 ms after each `got`.
 Card writes hold the shared SPI lock. Any error ends it (`[SDTAR] err <why>`; the half file is
