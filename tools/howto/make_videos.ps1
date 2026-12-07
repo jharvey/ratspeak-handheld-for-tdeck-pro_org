@@ -117,6 +117,11 @@ $videos = @(
        comps = @("Markers_sage.txt@hv_sage"); rec2 = "hv_sage"; labels = @("Robin", "Sage")
        ini = @{ hv_robin = @($alamo); hv_sage = @("gps = 29.43500,-98.48000") }
        seed = @{ hv_robin = "atlas"; hv_sage = "atlas" } },
+    @{ name = "Marker_share_and_delete"; title = "Markers: send WHISKY HILL to Jill, then delete it"; main = "hv_jack"
+       devices = [ordered]@{ hv_jack = "JACK"; hv_jill = "JILL" }
+       comps = @("Marker_share_and_delete_jill.txt@hv_jill"); rec2 = "hv_jill"; labels = @("Jack", "Jill")
+       ini = @{ hv_jack = @($alamo); hv_jill = @("gps = 29.43500,-98.48000") }
+       seed = @{ hv_jack = "atlas"; hv_jill = "atlas" } },
     @{ name = "Group_messages"; title = "Groups: one message to everyone"; main = "hv_robin"
        devices = [ordered]@{ hv_robin = "ROBIN"; hv_sage = "SAGE"; hv_wren = "WREN" }
        comps = @("Group_messages_sage.txt@hv_sage", "Group_messages_wren.txt@hv_wren")
@@ -125,6 +130,12 @@ $videos = @(
        devices = [ordered]@{ hv_me = "ME"; hv_you = "YOU"; hv_mydad = "SAM"; hv_yourdad = "JO" }
        comps = @("MyFam_YourFam_you.txt@hv_you", "MyFam_YourFam_dad.txt@hv_mydad", "MyFam_YourFam_dad.txt@hv_yourdad")
        rec2 = "hv_you"; labels = @("My radio", "Your radio") },
+    @{ name = "Family_group"; title = "A family group: make it, share it, change it"; main = "hv_dad"
+       devices = [ordered]@{ hv_dad = "DAD"; hv_mom = "MOM"; hv_son = "SON"; hv_daughter = "DAUGHTER"; hv_coach = "COACH" }
+       # the others start later: Dad's contacts are then in the order he adds them (MOM, SON, DAUGHTER;
+       # COACH last), else the order is whichever boot announce he heard first
+       comps = @("Family_group_member.txt@hv_mom+20", "Family_group_member.txt@hv_son+20",
+                 "Family_group_member.txt@hv_daughter+20", "Family_group_coach.txt@hv_coach+25") },
     # seed "library" = tools\sdcard\library\*.txt in <seed>\library\ratdeckpro\library;
     # seed "fw" = a firmware .bin (firmware\tdeck_pro_standalone.bin) in <seed>\fw\firmware
     @{ name = "SD_backup_and_restore"; title = "SD card: back up and restore"; main = "hv_robin"

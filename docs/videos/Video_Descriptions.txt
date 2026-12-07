@@ -1108,3 +1108,25 @@ PROPOSED VIDEOS (not scripted yet)
 None at the moment: every video proposed on 16 Nov is made. New ideas go here as one
 paragraph each (name, what it shows, Status: PROPOSED, Depends, Remake when); write the full
 script (Purpose / Setup / Steps / Overlays / End) before recording.
+
+
+-- Family_group.mp4
+Status: MADE 6 Dec 2026 (simulator, one radio shown).
+Depends: CAN BE MADE NOW.
+Remake when: groups, Contacts.
+Purpose: make a group FAMILY with Mom, Son and Daughter, share it with Coach (a friend who is
+  not in the group), rename a contact, take one member out of the group.
+Setup: hv_dad (recorded) with contacts MOM, SON, DAUGHTER; COACH added after the member list.
+  The other radios start 20-25 s later so Dad's contact order is fixed.
+Steps: sim/scripts/howto/Family_group.txt (companions Family_group_member.txt, _coach.txt).
+End: the group page, with a note to share again after a change.
+
+-- Marker_share_and_delete.mp4
+Status: MADE 6 Dec 2026 (simulator, Jack and Jill side by side).
+Depends: CAN BE MADE NOW (atlas seed).
+Remake when: markers, Atlas.
+Purpose: Jack marks WHISKY HILL (type other, 200 m NE) and sends it to Jill; Jill sees it in
+  the chat and on her map, answers, then each deletes it (3 twice; it is per radio).
+Steps: sim/scripts/howto/Marker_share_and_delete.txt (companion ..._jill.txt).
+End: both marker lists empty.
+

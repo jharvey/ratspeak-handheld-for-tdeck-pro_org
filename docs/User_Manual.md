@@ -601,7 +601,7 @@ note of up to 23 characters.
    **3** twice removes it.
 
 A marker you get shows in the chat as "[marker] hazard 640 m NE of you: bridge out".
-**Enter** on the empty message line opens the map on it. The same marker sent again updates
+**Enter** on the empty message line opens the map on it (**^** goes back to the chat). The same marker sent again updates
 it instead of adding a copy. **J** in the marker list shows the contacts with a shared
 position, nearest first.
 
@@ -1196,12 +1196,14 @@ is pressed.
 | Announce your radio | [Announce_your_unit.mp4](videos/Announce_your_unit.mp4) |
 | Groups | [Group_messages.mp4](videos/Group_messages.mp4) |
 | My family and your family: swap groups | [MyFam_YourFam.mp4](videos/MyFam_YourFam.mp4) |
+| A family group: make it, share it, rename a contact, take one out | [Family_group.mp4](videos/Family_group.mp4) |
 | SOS and quick replies | [SOS_and_quick_replies.mp4](videos/SOS_and_quick_replies.mp4) |
 | Share your location | [Share_your_location.mp4](videos/Share_your_location.mp4) |
 | Low-battery notice | [Low_battery_notice.mp4](videos/Low_battery_notice.mp4) |
 | The Atlas | [atlas.mp4](videos/atlas.mp4) |
 | Map layers | [Map_layers.mp4](videos/Map_layers.mp4) |
 | Markers | [Markers.mp4](videos/Markers.mp4) |
+| A marker to another radio, then delete it on both | [Marker_share_and_delete.mp4](videos/Marker_share_and_delete.mp4) |
 | Waypoints | [Atlas_waypoints.mp4](videos/Atlas_waypoints.mp4) |
 | Breadcrumb track | [Atlas_breadcrumb_track.mp4](videos/Atlas_breadcrumb_track.mp4) |
 | Navigate to a contact | [Navigate_to_a_contact.mp4](videos/Navigate_to_a_contact.mp4) |

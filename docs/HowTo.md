@@ -356,6 +356,7 @@ see, trust the device and tell us.
 ## Groups: one message to several contacts
 
 Video: [Group_messages.mp4](videos/Group_messages.mp4) (two radios, side by side)
+Video: [Family_group.mp4](videos/Family_group.mp4) (a family group shared with a friend, a contact renamed, one member taken out)
 
 Full details: [groups_report.md](groups_report.md).
 
@@ -686,6 +687,7 @@ one-time share as readable text; Sideband also gets it as telemetry.
 ## Markers (items of interest)
 
 Video: [Markers.mp4](videos/Markers.mp4) (two radios, side by side)
+Video: [Marker_share_and_delete.mp4](videos/Marker_share_and_delete.mp4) (Jack sends WHISKY HILL to Jill; both delete it)
 
 Mark a place with a type and a short note (a hazard, a camp, water, a meet-up) and send it.
 

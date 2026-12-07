@@ -9221,7 +9221,13 @@ extern int g_mapSel;
 
 void mapKeyHint();
 
+// The chat the map was opened from (Enter on a shared location or marker): ^ on the map goes
+// back to that chat, not to the Inbox (found making the WHISKY HILL how-to video, 2026-12-06).
+uint8_t g_mapFromChat[16];
+bool g_mapFromChatSet = false;
+
 void openMapAt(double lat, double lon) {
+    g_mapFromChatSet = false;
     if (g_menuOpen) g_menuOpen = false;
     g_cardOpen = false;                      // the map replaces a contact page
     g_gv = GV_NONE;
@@ -9286,6 +9292,7 @@ void openMap() {
 }
 
 void closeMap() {
+    g_mapFromChatSet = false;
     g_navKeysOpen = false;
     g_navOpen = false;
     mapview::close();
@@ -17177,7 +17184,14 @@ void goBack() {
     }
     if (g_gameOpen && !entryActive()) { gameClose(); libOpen(); return; }   // back to the Library list
     if (g_chessOpen && !entryActive()) { chessClose(); libOpen(); return; }
-    if (mapview::isOpen() && !entryActive()) { closeMap(); return; }    // map over a list: map first
+    if (mapview::isOpen() && !entryActive()) {                          // map over a list: map first
+        const bool toChat = g_mapFromChatSet;
+        uint8_t peer[16];
+        memcpy(peer, g_mapFromChat, 16);
+        closeMap();
+        if (toChat) openThread(peer);                                   // opened from a chat: back there
+        return;
+    }
     if (g_filter[0] && !entryActive() && isListScreen(g_screen)) { g_filter[0] = 0; loadRows(g_screen); requestRedraw(); return; }
     if (entryActive())           { cancelEntry(); return; }
     if (g_screen == SCR_SETTINGS && g_moreGroup > 0) {      // out of a More group first
@@ -17218,6 +17232,8 @@ void commitEntry() {
                 memcpy(peer, g_threadPeer, 16);
                 closeThread();
                 openMapAt(la, lo);
+                memcpy(g_mapFromChat, peer, 16);       // ^ on the map: back to this chat
+                g_mapFromChatSet = true;
                 g_mapSel = cposFind(peer);            // their marker selected (name + age below)
                 for (int k = 0; k < g_markCount; k++)  // a shared marker there: select it instead
                     if (metersBetween(g_mark[k].lat, g_mark[k].lon, la, lo) < 15.0f) { g_markSel = k; g_mapSel = -1; }
@@ -17630,6 +17646,13 @@ void entryKey(const KeyEvent& ev) {
     } else if (ev.alt && isalpha((unsigned char)c)) {
         c = isupper((unsigned char)c) ? (char)tolower(c) : (char)toupper(c);   // Alt = case
     }
+    // Typing replaces the text shown (waypoint, If-found, check-in time, marker distance, a
+    // contact's name, the HA key). Name and HaKey were missing here: renaming a contact
+    // appended to the old name ("DAUGHTER" + "DAUGHTER LILY"), found making a how-to video.
+    // (Before the length checks, which would otherwise count the old text.)
+    if (g_entryReplace) {
+        bufClear(); g_entryReplace = false;
+    }
     if (g_entry == Entry::Name && g_bufLen >= 23) { toast("Max 23 chars"); return; }
     if (g_entry == Entry::GroupName && g_bufLen >= 16) { toast("Max 16 chars"); return; }
     if (g_entry == Entry::Name && isSelf(g_nameTarget)) {
@@ -17645,10 +17668,6 @@ void entryKey(const KeyEvent& ev) {
     if (g_entry == Entry::WifiPass && g_bufLen >= WIFI_PASS_MAX) { toast("Max 63 chars"); return; }
     if (passEntry(g_entry) && g_bufLen >= kLockPassMax) { toast("Max 32 chars"); return; }
     if (g_entry == Entry::Search && g_bufLen >= sizeof(g_filter) - 1) return;
-    if ((g_entry == Entry::WptName || g_entry == Entry::FoundText || g_entry == Entry::CheckinTime || g_entry == Entry::MarkDist) &&
-        g_entryReplace) {                                                                  // typing replaces the default
-        bufClear(); g_entryReplace = false;
-    }
     if (g_entry == Entry::WptName && g_bufLen >= 15) { toast("Max 15 chars"); return; }
     if (g_entry == Entry::MarkNote && g_bufLen >= 23) { toast("Max 23 chars"); return; }
     if (g_entry == Entry::MarkDist && g_bufLen >= 5) return;
